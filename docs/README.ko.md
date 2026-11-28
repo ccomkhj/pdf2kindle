@@ -48,16 +48,16 @@ Kindle에서 사용하는 Amazon 계정으로 로그인해 변환한 EPUB을 업
 
 ## 명령줄에서 사용하기
 
-Python 3.10 이상에서 저장소를 설치하고 PDF를 변환하세요.
+[uv](https://docs.astral.sh/uv/)와 Python 3.10 이상에서 저장소를 설치하고 PDF를 변환하세요.
 
 ```bash
 git clone https://github.com/ccomkhj/pdf2kindle && cd pdf2kindle
-python -m venv .venv && . .venv/bin/activate
-python -m pip install -e .
+uv venv && . .venv/bin/activate
+uv pip install -e .
 pdf2kindle book.pdf
 ```
 
-원본 PDF 옆에 `book.epub`이 생성됩니다. macOS에서는 Apple Mail을 설정하고 Amazon에 발신 주소를 승인한 뒤 `pdf2kindle book.pdf --send-to YOUR_ADDRESS@kindle.com`으로 변환과 이메일 제출을 한 번에 할 수 있습니다.
+uv가 없다면 `python -m venv .venv`와 `python -m pip install -e .`를 대신 사용하세요. 원본 PDF 옆에 `book.epub`이 생성됩니다. macOS에서는 Apple Mail을 설정하고 Amazon에 발신 주소를 승인한 뒤 `pdf2kindle book.pdf --send-to YOUR_ADDRESS@kindle.com`으로 변환과 이메일 제출을 한 번에 할 수 있습니다.
 
 ## 에이전트용
 
@@ -65,7 +65,7 @@ pdf2kindle book.pdf
 pdf2kindle convert book.pdf -o book.epub --report report.json
 ```
 
-종료 코드와 보고서의 `warnings`를 확인하세요. 사용자가 이메일 전송을 요청했고 EPUB이 이미 있다면 실제 Kindle 주소를 넣어 `pdf2kindle send book.epub --to YOUR_ADDRESS@kindle.com`을 실행하세요. 명령이 성공하면 Apple Mail이 전송 요청을 받은 상태입니다. 다시 보내기 전에 보낼 편지함과 보낸 편지함을 확인하세요. Kindle 라이브러리에 책이 나타나면 도착한 것입니다.
+`.venv/bin/pdf2kindle`이 없으면 저장소 루트에서 먼저 `uv pip install -e .`를 실행하세요. `.venv` 폴더가 있어도 비어 있을 수 있습니다. 종료 코드와 보고서의 `warnings`를 확인하세요. 사용자가 이메일 전송을 요청했고 EPUB이 이미 있다면 실제 Kindle 주소를 넣어 `pdf2kindle send book.epub --to YOUR_ADDRESS@kindle.com`을 실행하세요. 명령이 성공하면 Apple Mail이 전송 요청을 받은 상태입니다. 다시 보내기 전에 보낼 편지함과 보낸 편지함을 확인하세요. Kindle 라이브러리에 책이 나타나면 도착한 것입니다.
 
 ## 무엇을 해 주나
 
@@ -167,7 +167,7 @@ OCR이나 레이아웃 모델로 글자를 "다시 읽지" 않습니다. 텍스�
 
 ### 검증
 
-테스트와 미리보기 도구는 `python -m pip install -e ".[dev,preview]"`로 설치합니다. 미리보기를 사용하려면 `playwright install chromium`도 실행하세요.
+테스트와 미리보기 도구는 `uv pip install -e ".[dev,preview]"`로 설치합니다. 미리보기를 사용하려면 `playwright install chromium`도 실행하세요.
 
 - `pytest` — 자체 제작한 샘플 PDF(Chromium 출력, 북마크 유/무)와 단위 테스트로 제목·문단·코드·목록·표·그림·박스,
   고정폭 글꼴 추론, 한국어 띄어쓰기, 표 열 감지 등을 확인합니다.

@@ -13,6 +13,9 @@ from .config import Options
 
 
 def _progress():
+    """A page counter for a terminal; None when stderr is captured, since `\\r` rewrites only pile up in logs."""
+    if not sys.stderr.isatty():
+        return None
     last = {"stage": "", "t": 0.0}
 
     def say(stage: str, i: int, n: int) -> None:

@@ -84,3 +84,12 @@ def clean_text(text: str) -> str:
     if any(c in _ACCENTS for c in text):
         text = _ACCENT_PAIR.sub(_compose, text)
     return text
+
+
+# " - PDFDrive.com", " | www.example.org": a download site stamped onto the metadata title
+_SITE_SUFFIX = re.compile(r"\s+[-–—|]\s+(?:www\.)?[A-Za-z0-9-]+\.(?:com|net|org|info|io|ru|me|cc|to|ws)\s*$", re.I)
+
+
+def strip_site_suffix(title: str) -> str:
+    """Remove a trailing download-site domain from a title; return the title unchanged if there is none."""
+    return _SITE_SUFFIX.sub("", title)

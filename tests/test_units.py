@@ -6,7 +6,14 @@ from pdf2kindle.config import parse_ranges
 from pdf2kindle.inline import SOFT, join_lines, tidy_runs
 from pdf2kindle.model import Line, PageData, Run, Span
 from pdf2kindle.stats import mark_furniture
-from pdf2kindle.textutil import clean_text, is_page_label, match_bullet, match_enum, strip_numbers
+from pdf2kindle.textutil import (
+    clean_text,
+    is_page_label,
+    match_bullet,
+    match_enum,
+    strip_numbers,
+    strip_site_suffix,
+)
 
 
 def test_parse_ranges():
@@ -23,6 +30,13 @@ def test_page_labels():
     assert is_page_label("12") and is_page_label("xiv") and is_page_label("- 7 -")
     assert not is_page_label("Chapter 7")
     assert strip_numbers("Chapter 12: Running awk 41") == "chapter running awk"
+
+
+def test_strip_site_suffix():
+    assert strip_site_suffix("Measure What Matters - PDFDrive.com") == "Measure What Matters"
+    assert strip_site_suffix("Deep Work | www.example.org") == "Deep Work"
+    assert strip_site_suffix("Learning Node.js") == "Learning Node.js"
+    assert strip_site_suffix("Pro Git - Second Edition") == "Pro Git - Second Edition"
 
 
 def test_list_markers():

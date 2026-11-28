@@ -45,16 +45,16 @@ If the message stays in **Outbox**, open **Mail → Window → Connection Doctor
 
 ## Command line
 
-Install with Python 3.10 or later, then convert a PDF.
+Install with [uv](https://docs.astral.sh/uv/) and Python 3.10 or later, then convert a PDF.
 
 ```bash
 git clone https://github.com/ccomkhj/pdf2kindle && cd pdf2kindle
-python -m venv .venv && . .venv/bin/activate
-python -m pip install -e .
+uv venv && . .venv/bin/activate
+uv pip install -e .
 pdf2kindle book.pdf
 ```
 
-Find `book.epub` beside the PDF. On macOS, after setting up Apple Mail and approving the sender, run `pdf2kindle book.pdf --send-to YOUR_ADDRESS@kindle.com` to convert and submit in one step.
+Without uv, use `python -m venv .venv` and `python -m pip install -e .` instead. Find `book.epub` beside the PDF. On macOS, after setting up Apple Mail and approving the sender, run `pdf2kindle book.pdf --send-to YOUR_ADDRESS@kindle.com` to convert and submit in one step.
 
 ## For agents
 
@@ -62,7 +62,7 @@ Find `book.epub` beside the PDF. On macOS, after setting up Apple Mail and appro
 pdf2kindle convert book.pdf -o book.epub --report report.json
 ```
 
-Check the exit code and the report’s `warnings` array. If the user requests email delivery and the EPUB already exists, run `pdf2kindle send book.epub --to YOUR_ADDRESS@kindle.com` with the user’s actual address. A successful command means Apple Mail accepted the request. Check Outbox and Sent before retrying. Confirm delivery when the book appears in the Kindle library.
+If `.venv/bin/pdf2kindle` is missing, run `uv pip install -e .` in the repository root first; an existing `.venv` can be empty. Check the exit code and the report’s `warnings` array. If the user requests email delivery and the EPUB already exists, run `pdf2kindle send book.epub --to YOUR_ADDRESS@kindle.com` with the user’s actual address. A successful command means Apple Mail accepted the request. Check Outbox and Sent before retrying. Confirm delivery when the book appears in the Kindle library.
 
 ## Conversion reference
 
@@ -92,7 +92,7 @@ Run `pdf2kindle convert --help` for all options.
 
 1. Run `pdf2kindle inspect book.pdf` to inspect fonts, bookmarks and running headers.
 2. Run `pdf2kindle book.pdf --debug-pdf debug.pdf` to see which lines became code, headings or footnotes.
-3. For a screen-sized preview, install the extras with `python -m pip install -e ".[dev,preview]"` and run `playwright install chromium`. Then run `pdf2kindle preview book.epub --device paperwhite`. Available sizes are `kindle`, `paperwhite` and `scribe`.
+3. For a screen-sized preview, install the extras with `uv pip install -e ".[dev,preview]"` and run `playwright install chromium`. Then run `pdf2kindle preview book.epub --device paperwhite`. Available sizes are `kindle`, `paperwhite` and `scribe`.
 4. Copy the example profile, adjust the settings and convert again with `pdf2kindle book.pdf --profile book.toml`. [Example profile](examples/book.toml)
 
 ## Implementation

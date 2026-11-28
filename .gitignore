@@ -11,3 +11,4 @@ build/
 *.epub
 *.debug.pdf
 !docs/demo/tiny-parsers.epub
+.DS_Store

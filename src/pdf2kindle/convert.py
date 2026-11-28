@@ -16,7 +16,7 @@ from .layout import Context, OutlineEntry, PageFlow, peel_footnotes, pin_outline
 from .model import Block, Book, Code, Heading, Line, PageData, Paragraph
 from .pdfdoc import dest_y, load_page
 from .stats import mark_furniture, mark_monospace, measure
-from .textutil import is_page_label
+from .textutil import is_page_label, strip_site_suffix
 
 _CONTENTS_TITLE = re.compile(r"^(table of )?contents$|^brief contents$|^short contents$|^목차$|^차례$", re.I)
 _LEADER = re.compile(r"(\.\s*){4,}\s*\S{1,6}\s*$")
@@ -327,7 +327,12 @@ def _margin_notes(ctx: Context, pg: PageData, lines: list[Line]) -> list[Block]:
 # --------------------------------------------------------------------------
 def _metadata(doc: pymupdf.Document, book: Book, opts: Options, pages: list[PageData]) -> None:
     meta = doc.metadata or {}
-    title = opts.title or (meta.get("title") or "").strip()
+    title = opts.title
+    if not title:
+        raw = (meta.get("title") or "").strip()
+        title = strip_site_suffix(raw)
+        if title != raw:
+            book.stats["title_suffix_dropped"] = raw[len(title) :].strip()
     if not title or title.lower().startswith(("untitled", "microsoft word")):
         # fall back to the largest type on the first pages
         best = None
