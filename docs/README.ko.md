@@ -67,6 +67,8 @@ pdf2kindle convert book.pdf -o book.epub --report report.json
 
 `.venv/bin/pdf2kindle`이 없으면 저장소 루트에서 먼저 `uv pip install -e .`를 실행하세요. `.venv` 폴더가 있어도 비어 있을 수 있습니다. 종료 코드와 보고서의 `warnings`를 확인하세요. 사용자가 이메일 전송을 요청했고 EPUB이 이미 있다면 실제 Kindle 주소를 넣어 `pdf2kindle send book.epub --to YOUR_ADDRESS@kindle.com`을 실행하세요. 명령이 성공하면 Apple Mail이 전송 요청을 받은 상태입니다. 다시 보내기 전에 보낼 편지함과 보낸 편지함을 확인하세요. Kindle 라이브러리에 책이 나타나면 도착한 것입니다.
 
+작업이 끝나면 보고서를 바탕으로 결과를 표로 정리해 사용자에게 알려 주세요. EPUB 경로, 제목, 저자, 페이지 수, 장 수, 단어 수, 블록 수, 연결되지 않은 북마크, 제외한 목차와 색인 페이지를 포함합니다. 경고는 하나씩 나열하고 가능한 원인을 덧붙이세요. 이메일로 보내지 않았다면 [Send to Kindle](https://www.amazon.com/sendtokindle)에서 EPUB을 업로드하라고 안내하세요.
+
 ## 무엇을 해 주나
 
 | 항목 | 처리 |

@@ -64,6 +64,8 @@ pdf2kindle convert book.pdf -o book.epub --report report.json
 
 If `.venv/bin/pdf2kindle` is missing, run `uv pip install -e .` in the repository root first; an existing `.venv` can be empty. Check the exit code and the report’s `warnings` array. If the user requests email delivery and the EPUB already exists, run `pdf2kindle send book.epub --to YOUR_ADDRESS@kindle.com` with the user’s actual address. A successful command means Apple Mail accepted the request. Check Outbox and Sent before retrying. Confirm delivery when the book appears in the Kindle library.
 
+When the work is done, report the result to the user as a table built from the report: the EPUB path, title, author, pages, chapters, words, blocks, unmatched bookmarks, and dropped contents and index pages. List each warning with its likely cause. Unless the book was emailed, tell the user to upload the EPUB at [Send to Kindle](https://www.amazon.com/sendtokindle).
+
 ## Conversion reference
 
 | Content | How it is converted |
