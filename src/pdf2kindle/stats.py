@@ -76,11 +76,14 @@ class DocStats:
     parindent: float = 0.0  # first-line indent of body paragraphs (0 = none)
     left: list[float] = field(default_factory=list)  # body left margin per page
     right: list[float] = field(default_factory=list)  # body right margin per page
+    # measured pitch of other type sizes (key: size rounded to 0.5pt); sizes
+    # too rare to measure are assumed to keep the body's leading ratio
+    pitches: dict[float, float] = field(default_factory=dict)
 
     def pitch_for(self, size: float) -> float:
         if abs(size - self.body_size) <= 0.75:
             return self.pitch
-        return self.pitch * size / self.body_size
+        return self.pitches.get(round(size * 2) / 2, self.pitch * size / self.body_size)
 
 
 def _mode(counter: Counter, default: float) -> float:
@@ -105,19 +108,25 @@ def measure(pages: list[PageData]) -> DocStats:
     def is_body(ln) -> bool:
         return ln.role != "furniture" and abs(ln.size - st.body_size) <= 0.75
 
-    pitches: Counter = Counter()
+    # baseline distances between consecutive lines of one size, per size
+    by_size: dict[float, Counter] = {}
     for pg in pages:
         prev = None
         for ln in pg.lines:
-            if is_body(ln):
-                if prev is not None:
-                    d = ln.baseline - prev.baseline
-                    if 0.9 * st.body_size <= d <= 2.2 * st.body_size:
-                        pitches[round(d * 4) / 4] += 1
-                prev = ln
-            else:
+            if ln.role == "furniture" or ln.mono_ratio > 0.5:
                 prev = None
-    st.pitch = _mode(pitches, st.body_size * 1.2)
+                continue
+            key = st.body_size if is_body(ln) else round(ln.size * 2) / 2
+            if prev is not None and prev[0] == key:
+                d = ln.baseline - prev[1]
+                if 0.9 * ln.size <= d <= 2.2 * ln.size:
+                    by_size.setdefault(key, Counter())[round(d * 4) / 4] += 1
+            prev = (key, ln.baseline)
+    st.pitch = _mode(by_size.pop(st.body_size, Counter()), st.body_size * 1.2)
+    for key, seen in by_size.items():
+        value, count = seen.most_common(1)[0]
+        if count >= 20 and count >= 0.4 * sum(seen.values()):
+            st.pitches[key] = value
 
     # margins: per page, falling back to the typical value for that parity
     lefts: list[float | None] = []
@@ -151,6 +160,23 @@ def measure(pages: list[PageData]) -> DocStats:
     width = pages[0].width if pages else 612.0
     st.left = fill(lefts, width * 0.12)
     st.right = fill(rights, width * 0.88)
+    # a page without body type (endorsements, a dedication) set wholly to a
+    # measure narrower than the book's by the same amount on both sides:
+    # that measure is its margin, not an indent
+    em = st.body_size
+    for pg in pages:
+        if lefts[pg.index] is not None:
+            continue
+        text = [ln for ln in pg.lines if ln.role != "furniture" and ln.mono_ratio <= 0.5]
+        if len(text) < 6:
+            continue
+        x0, n = Counter(round(ln.x0, 1) for ln in text).most_common(1)[0]
+        x1s = sorted(ln.x1 for ln in text)
+        x1 = x1s[int(len(x1s) * 0.9)]
+        inset_l, inset_r = x0 - st.left[pg.index], st.right[pg.index] - x1
+        within = all(ln.x0 > x0 - 1 and ln.x1 < x1 + 1 for ln in text)
+        if within and n >= 0.4 * len(text) and inset_l > 0.5 * em and abs(inset_l - inset_r) < 0.25 * em:
+            st.left[pg.index], st.right[pg.index] = x0, x1
 
     # first-line indent: line pairs at normal pitch where the first is inset
     indents: Counter = Counter()

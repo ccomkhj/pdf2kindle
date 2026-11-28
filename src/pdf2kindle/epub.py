@@ -23,6 +23,10 @@ def esc(text: str) -> str:
     return html.escape(_XML_BAD.sub("", text), quote=True)
 
 
+def _is_label(b: Block) -> bool:
+    return isinstance(b, Paragraph) and b.kind == "label"
+
+
 @dataclass
 class Section:
     file: str
@@ -52,7 +56,8 @@ class Writer:
         chunks = self._cut(self.book.blocks, self.opts.split_level)
         for i, chunk in enumerate(chunks):
             head = next((b for b in chunk if isinstance(b, Heading)), None)
-            title = head.title if head and chunk and chunk[0] is head else (self.book.title if i == 0 else "")
+            opens = head is not None and all(_is_label(b) for b in chunk[: chunk.index(head)])
+            title = head.title if opens else (self.book.title if i == 0 else "")
             self.sections.append(Section(file=f"text/part{i:04d}.xhtml", title=title, blocks=chunk))
         hid = 0
         for sec in self.sections:
@@ -68,7 +73,13 @@ class Writer:
         chunks: list[list[Block]] = [[]]
         for b in blocks:
             if isinstance(b, Heading) and b.level <= level and chunks[-1]:
-                chunks.append([])
+                # the "CHAPTER ONE" printed above a title opens the chapter with it
+                keep = len(chunks[-1])
+                while keep and _is_label(chunks[-1][keep - 1]):
+                    keep -= 1
+                labels = chunks[-1][keep:]
+                del chunks[-1][keep:]
+                chunks.append(labels)
             chunks[-1].append(b)
         chunks = [c for c in chunks if c]
         out: list[list[Block]] = []
@@ -185,6 +196,8 @@ class Writer:
                 classes.append(b.kind)
             if b.indent:
                 classes.append(f"in{b.indent}")
+            if b.hanging:
+                classes.append("hang")
             cls = f' class="{" ".join(classes)}"' if classes else ""
             return f"<p{cls}{self._idattr(b)}>{self._runs(b.runs, here)}</p>"
         if isinstance(b, Code):
@@ -270,12 +283,13 @@ class Writer:
 
     def _list(self, items: list[ListItem], here: str, notes: list[int]) -> str:
         levels = sorted({it.level for it in items})
-        # collapse near-equal offsets into depth steps
+        # collapse near-equal offsets into depth steps: a nested list sits at
+        # least two ems in; one em is a right-aligned "10." under "9."
         depth_of: dict[int, int] = {}
         depth = -1
         last = None
         for lv in levels:
-            if last is None or lv - last >= 1:
+            if last is None or lv - last >= 2:
                 depth += 1
             depth_of[lv] = depth
             last = lv

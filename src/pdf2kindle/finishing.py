@@ -13,9 +13,12 @@ module and not something a caller arranges:
                 must come first, later passes look at heading levels
 2. index      - needs final heading levels to find where the index ends
 3. captions   - before merging, while a caption still sits next to its figure
-4. page joins - before footnotes and words, which work on whole paragraphs
+4. joins      - paragraphs split by a page break, a pull quote or a stray
+                break; before footnotes and words, which work on whole
+                paragraphs
 5. footnotes  - markers are matched by page, so before anything renumbers
-6. line ends  - hyphens and Korean breaks, judged against the whole book
+6. line ends  - hyphens, drop caps and Korean breaks, judged against the
+                whole book
 7. links      - last: anchors are only given to blocks that survived
 """
 
@@ -23,11 +26,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .config import Options
-from .inline import KSOFT, SOFT, join_lines, runs_text
+from .inline import CAP, KSOFT, SOFT, join_lines, runs_text
 from .judge import caption_label, is_display_size
+from .textutil import ends_sentence
 from .model import Block, Book, Code, Figure, Heading, ListItem, Note, Paragraph, Run, Table
 
 _INDEX_TITLE = re.compile(
@@ -74,7 +78,9 @@ def finish(draft: Draft, opts: Options | None = None) -> Book:
     _settle_headings(blocks, draft)
     blocks = _drop_index(blocks, draft, opts, book)
     blocks = _attach_captions(blocks)
+    blocks = _free_interrupted_sentences(blocks)
     blocks = _merge_across_pages(blocks, draft)
+    blocks = _rejoin_broken_sentences(blocks)
     _link_footnotes(blocks, book)
     _resolve_hyphens(blocks, book)
     _resolve_links(blocks, draft.missing_pages, book)
@@ -112,12 +118,16 @@ def _settle_headings(blocks: list[Block], draft: Draft) -> None:
         for rank, sig in enumerate(ranked[:4]):
             level_of[sig] = rank + 1
     first_real = draft.first_outline_page or 0
-    # "CHAPTER / ONE" lines printed above a chapter title are a label for it
+    # "CHAPTER / ONE" lines printed above a chapter title (or alone on the
+    # page before it) are a label for it
     labels: set[int] = set()
     for i, b in enumerate(blocks):
         if isinstance(b, Heading) and b.level <= 2 and b.runs:
             j = i - 1
-            while j >= 0 and isinstance(blocks[j], Paragraph) and blocks[j].kind == "subhead" and blocks[j].page == b.page:
+            while j >= 0 and isinstance(blocks[j], Paragraph) and blocks[j].kind == "subhead":
+                alone = j == 0 or blocks[j - 1].page != blocks[j].page  # nothing else on its page
+                if not (blocks[j].page == b.page or (blocks[j].page == b.page - 1 and alone and j == i - 1)):
+                    break
                 if len(runs_text(blocks[j].runs)) > 40:
                     break
                 labels.add(j)
@@ -240,13 +250,106 @@ def _merge_across_pages(blocks: list[Block], draft: Draft) -> list[Block]:
     return out
 
 
+# end of a sentence that the text carries straight on from, in lower case
+_RUNS_ON = re.compile(r"(?<=[^\W\d_]{2})[.!?…][\"'”’)\]]*\s*(?=[a-z])")
+
+
+def _free_interrupted_sentences(blocks: list[Block]) -> list[Block]:
+    """Give a sentence back the half that a pull quote swallowed.
+
+    A boxed pull quote set into the middle of a sentence can come out of the
+    PDF with the rest of that sentence inside its box: "...we may not
+    consider the [NVC: a way to give from the heart. way we talk to be
+    violent...]". The quote ends where a sentence stops and lower-case text
+    runs on; that text returns to the paragraph it belongs to, and the quote
+    stands before the paragraph instead of inside it.
+    """
+    out: list[Block] = []
+    for b in blocks:
+        prev = out[-1] if out else None
+        if (
+            isinstance(b, Paragraph)
+            and isinstance(prev, Paragraph)
+            and b.boxed
+            and not prev.boxed
+            and b.kind == prev.kind == "p"
+            and b.page == prev.page
+            and not ends_sentence(runs_text(prev.runs))
+        ):
+            m = _RUNS_ON.search("".join(r.text for r in b.runs))
+            if m:
+                quote, rest = _split_runs(b.runs, m.end())
+                tight = runs_text(prev.runs).endswith(("—", "–"))  # a dash takes no space after it
+                prev.runs = prev.runs + rest if tight else join_lines([prev.runs, rest])
+                prev.open_end, prev.last_x1, prev.right, prev.y_end = b.open_end, b.last_x1, b.right, b.y_end
+                b.runs = join_lines([quote])
+                b.open_end = False
+                out.insert(len(out) - 1, b)
+                continue
+        out.append(b)
+    return out
+
+
+def _split_runs(runs: list[Run], at: int) -> tuple[list[Run], list[Run]]:
+    """Cut a run list after ``at`` characters of its text."""
+    head: list[Run] = []
+    tail: list[Run] = []
+    for r in runs:
+        if at >= len(r.text):
+            head.append(r)
+        elif at <= 0:
+            tail.append(r)
+        else:
+            a, b = replace(r, text=r.text[:at]), replace(r, text=r.text[at:])
+            head.append(a)
+            tail.append(b)
+        at -= len(r.text)
+    return head, tail
+
+
+def _rejoin_broken_sentences(blocks: list[Block]) -> list[Block]:
+    """Join a paragraph that stops in the middle of a sentence to the one
+    after it: body prose ending on a lower-case word or a comma did not end
+    there, whatever break the PDF shows. Lists set without markers are left
+    alone: indented text, short lines (titles), single words. A boxed aside
+    standing between the two halves ends up after the whole paragraph."""
+    out: list[Block] = []
+    for b in blocks:
+        k = len(out) - 1
+        while k >= 0 and out[k].boxed and not b.boxed:
+            k -= 1
+        prev = out[k] if k >= 0 else None
+        if (
+            isinstance(b, Paragraph)
+            and isinstance(prev, Paragraph)
+            and b.kind == prev.kind == "p"
+            and b.boxed == prev.boxed
+            and b.indent == prev.indent == 0
+            and not (b.hanging or prev.hanging)
+            and b.page - prev.page in (0, 1)
+        ):
+            text = runs_text(prev.runs)
+            nxt = runs_text(b.runs).strip()
+            if len(text) >= 120 and (text[-1].islower() or text[-1] == ",") and (" " in nxt or ends_sentence(nxt)):
+                _join(prev, b)
+                continue
+        out.append(b)
+    return out
+
+
 def _joins(a: Block, b: Block, draft: Draft) -> bool:
     if isinstance(a, Code) and isinstance(b, Code):
         return a.at_page_bottom and b.at_page_top and abs(a.size - b.size) < 0.6
     if isinstance(a, (Paragraph, ListItem)) and isinstance(b, Paragraph):
         if isinstance(a, Paragraph) and a.kind != "p":
             return False
-        if b.kind != "p" or not a.open_end or a.boxed != b.boxed:
+        if b.kind != "p" or a.boxed != b.boxed:
+            return False
+        if isinstance(a, ListItem) and b.indent and not b.first_indented:
+            # an item cut mid-sentence carries on below, set in like the item
+            if not ends_sentence(runs_text(a.runs)) and runs_text(b.runs)[:1].islower():
+                return True
+        if not a.open_end:
             return False
         if draft.parindent and b.first_indented:
             return False  # the next page opens a fresh, indented paragraph
@@ -358,9 +461,10 @@ def _resolve_hyphens(blocks: list[Block], book: Book) -> None:
     for r in runs:
         if r.mono:
             continue
-        for chunk in r.text.split(SOFT):
+        for chunk in re.split(f"[{SOFT}{CAP}]", r.text):
             for w in _WORD.findall(chunk):
                 vocab[w.lower()] += 1
+    _resolve_drop_caps(runs, vocab)
     joined = kept = 0
     pat = re.compile(r"([^\W\d_]+)" + SOFT + r"([^\W\d_]+)", re.UNICODE)
 
@@ -396,6 +500,21 @@ def _resolve_hyphens(blocks: list[Block], book: Book) -> None:
     book.stats["hyphens_joined"] = joined
     book.stats["hyphens_kept"] = kept
     _resolve_korean_breaks(runs, book)
+
+
+def _resolve_drop_caps(runs: list[Run], vocab: Counter) -> None:
+    """A drop cap is the first letter of its word ('B|elieving') unless it is
+    a word itself and the book knows only the separate reading ('I|am')."""
+    pat = re.compile(r"([^\W\d_])" + CAP + r"([^\W\d_]*)", re.UNICODE)
+
+    def decide(m: re.Match) -> str:
+        cap, rest = m.group(1), m.group(2)
+        apart = cap in "AI" and rest and vocab.get(rest.lower(), 0) and not vocab.get((cap + rest).lower(), 0)
+        return cap + (" " if apart else "") + rest
+
+    for r in runs:
+        if CAP in r.text:
+            r.text = pat.sub(decide, r.text).replace(CAP, "")
 
 
 def _resolve_korean_breaks(runs: list[Run], book: Book) -> None:

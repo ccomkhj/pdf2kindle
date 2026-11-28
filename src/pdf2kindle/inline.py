@@ -15,6 +15,10 @@ SOFT = "\x01"
 # inside a word, so whether a space belongs there is decided the same way.
 KSOFT = "\x02"
 
+# Follows a drop cap: whether it is the first letter of the next word
+# ("B|elieving") or a word of its own ("I|am") is decided the same way.
+CAP = "\x03"
+
 _CJK = re.compile(r"[぀-ヿ㐀-鿿豈-﫿＀-￯]")
 _HANGUL = re.compile(r"[\uac00-\ud7a3]")
 _WS = re.compile(r"[ \t\r\n]+")
@@ -171,7 +175,7 @@ def tidy_runs(runs: list[Run]) -> list[Run]:
 
 
 def runs_text(runs: list[Run]) -> str:
-    return "".join(r.text for r in runs).replace(SOFT, "").replace(KSOFT, " ")
+    return "".join(r.text for r in runs).replace(SOFT, "").replace(CAP, "").replace(KSOFT, " ")
 
 
 def first_word_width(line: Line) -> float:

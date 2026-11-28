@@ -22,6 +22,9 @@ class Options:
     # which pages to read (1-based, inclusive ranges like "1-3,10,200-")
     pages: str = ""
     skip_pages: str = ""
+    # pages kept whole as pictures: charts and side-by-side columns that
+    # cannot reflow (same range syntax)
+    image_pages: str = ""
 
     # structure
     drop_toc_pages: bool = True  # printed table of contents (replaced by real navigation)

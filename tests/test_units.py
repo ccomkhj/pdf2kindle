@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from array import array
 
+import pymupdf
+
 from pdf2kindle.config import parse_ranges
-from pdf2kindle.inline import SOFT, join_lines, tidy_runs
+from pdf2kindle.inline import CAP, SOFT, join_lines, runs_text, tidy_runs
+from pdf2kindle.layout import Context, PageFlow
 from pdf2kindle.model import Line, PageData, Run, Span
-from pdf2kindle.stats import mark_furniture
+from pdf2kindle.pdfdoc import _merge_fragments
+from pdf2kindle.regions import _on_page
+from pdf2kindle.stats import DocStats, mark_furniture, measure
 from pdf2kindle.textutil import (
     clean_text,
     is_page_label,
@@ -168,3 +173,83 @@ def test_river_columns_handle_centred_cells():
     rows = [row([("name", 100), ("country", 190), ("rating", 290)], 100), row([("Friends", 92), ("United", 180), ("States", 214), ("7.8", 297)], 114)]
     cols = _river_columns(rows, 10.0)
     assert len(cols) == 3
+
+
+# -- layout of lines that are not plain justified prose ----------------------
+def _span(text: str, x0: float, x1: float, base: float, size: float = 10.0) -> Span:
+    step = (x1 - x0) / len(text)
+    xs = array("f", [x0 + i * step for i in range(len(text) + 1)])
+    return Span(text, xs, base - 0.8 * size, base + 0.2 * size, base, "Body", size, 0)
+
+
+def _flow(lines: list[Line], boxes: list | None = None) -> list:
+    """Blocks for one 72..372pt page of 10pt text at a 12pt pitch."""
+    stats = DocStats(body_size=10.0, pitch=12.0, left=[72.0], right=[372.0])
+    page = PageData(index=0, width=444.0, height=600.0, lines=lines)
+    return PageFlow(Context(stats=stats), page, lines, boxes=boxes).run({})
+
+
+def _row(text: str, x0: float, x1: float, base: float) -> Line:
+    return Line(spans=[_span(text, x0, x1, base)], page=0)
+
+
+def test_drop_cap_becomes_the_first_letter_and_leaves_no_indent():
+    cap = [_span("B", 72, 90, 124, size=30.0)]
+    first = [_span("elieving that it is our nature to give", 90, 372, 112)]
+    second = [_span("and receive, I have been preoccupied", 90, 372, 124)]
+    third = [_span("with two questions all my life.", 72, 250, 136)]
+    lines = _merge_fragments([cap, first, second, third], 0)
+    assert [ln.x0 for ln in lines] == [72, 72, 72]
+    assert lines[0].text.startswith("B" + CAP + "elieving")
+    assert len(_flow(lines)) == 1
+
+
+def test_lines_flush_right_form_one_right_aligned_paragraph():
+    lines = [
+        _row("What I want in my life is compassion,", 190, 372, 100),
+        _row("a flow between myself and others.", 210, 372, 112),
+        _row("—Marshall B. Rosenberg", 240, 372, 124),
+    ]
+    blocks = _flow(lines)
+    assert [(b.kind, b.indent) for b in blocks] == [("right", 0), ("right", 0)]
+    assert runs_text(blocks[0].runs) == "What I want in my life is compassion, a flow between myself and others."
+
+
+def test_lines_sharing_the_page_axis_form_one_centred_paragraph():
+    blocks = _flow([_row("The concrete actions we", 162, 282, 100), _row("observe that affect our well-being", 142, 302, 112)])
+    assert [b.kind for b in blocks] == ["center"]
+
+
+def test_ragged_line_wrapped_with_a_hanging_indent_stays_one_paragraph():
+    lines = [
+        _row("MBR: Are you angry because you would like more", 72, 330, 100),
+        _row("support from my government?", 100, 240, 112),
+        _row("Man: Damn right!", 72, 160, 130),
+    ]
+    blocks = _flow(lines)
+    assert [(b.hanging, runs_text(b.runs)[:4]) for b in blocks] == [(True, "MBR:"), (False, "Man:")]
+
+
+def test_text_in_a_frame_running_off_the_page_is_judged_by_the_frame():
+    lines = [
+        _row("A speaker's turn inside a tinted panel that ends short of", 80, 345, 100),
+        _row("the page margin all the same.", 80, 230, 112),
+    ]
+    assert len(_flow(lines)) == 2  # against the page margin the next word would have fitted
+    assert len(_flow(lines, boxes=[pymupdf.Rect(72, 0, 372, 600)])) == 1
+
+
+def test_pitch_is_measured_for_each_type_size():
+    small = [_line("small print line", 100 + 14 * i, 0, size=8.0) for i in range(30)]
+    body = [_line("body text line here", 100 + 12 * i, 1) for i in range(40)]
+    pages = [PageData(0, 400, 800, small), PageData(1, 400, 800, body)]
+    stats = measure(pages)
+    assert (stats.pitch, stats.pitch_for(8.0)) == (12.0, 14.0)
+    assert stats.pitch_for(6.0) == 12.0 * 6 / 10  # never seen: the body's leading, scaled
+
+
+def test_drawing_is_cut_to_the_part_on_the_page():
+    page = pymupdf.Rect(0, 0, 612, 792)
+    panel = {"rect": pymupdf.Rect(72, -500, 540, 900), "items": []}
+    assert tuple(_on_page(panel, page)["rect"]) == (72, 0, 540, 792)
+    assert _on_page({"rect": pymupdf.Rect(72, 900, 540, 901), "items": []}, page) is None

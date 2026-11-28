@@ -101,7 +101,7 @@ def find_regions(doc: pymupdf.Document, pg: PageData, lines: list[Line], st: Doc
         drawings = page.get_drawings()
     except Exception:
         drawings = []
-    drawings = [d for d in drawings if not (d["rect"] & prect).is_empty or d["rect"].width * d["rect"].height == 0]
+    drawings = [d for d in (_on_page(d, prect) for d in drawings) if d is not None]
     clusters: list[pymupdf.Rect] = []
     if drawings:
         try:
@@ -373,6 +373,21 @@ def _equations(lines: list[Line], st: DocStats, left: float, right: float, taken
             if dr.height < 3 and dr.width < 0.9 * (right - left) and reg.y0 - 2 <= dr.y0 <= reg.y1 + 2 and dr.x0 >= reg.x0 - 3 and dr.x1 <= reg.x1 + 3:
                 reg.include_rect(dr)
     return regions
+
+
+def _on_page(drawing: dict, page: pymupdf.Rect) -> dict | None:
+    """The drawing as this page shows it, or None when none of it is here.
+
+    A frame that runs over a page break is drawn whole on each of its pages,
+    reaching far outside them; only the visible part says what the reader saw.
+    """
+    r = drawing["rect"]
+    x0, y0, x1, y1 = max(r.x0, page.x0), max(r.y0, page.y0), min(r.x1, page.x1), min(r.y1, page.y1)
+    if x1 < x0 or y1 < y0:
+        return None
+    if (x0, y0, x1, y1) == tuple(r):
+        return drawing
+    return {**drawing, "rect": pymupdf.Rect(x0, y0, x1, y1)}
 
 
 def _body_between(lines: list[Line], a, b, left: float, em: float) -> bool:

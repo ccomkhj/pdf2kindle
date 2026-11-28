@@ -81,11 +81,11 @@ def convert(
     stats = measure(pages)
     info["body_font"] = f"{stats.body_font} {stats.body_size:g}pt"
 
-    toc_pages = _find_toc_pages(pages) if opts.drop_toc_pages else set()
+    outline = _read_outline(doc)
+    toc_pages = _find_toc_pages(pages) | _bookmarked_toc_pages(outline) if opts.drop_toc_pages else set()
     info["toc_pages_dropped"] = len(toc_pages)
 
     ctx = Context(stats=stats, footnotes=opts.footnotes)
-    outline = _read_outline(doc)
     for entry in outline:
         if entry.page in wanted and entry.page not in toc_pages:
             ctx.outline.setdefault(entry.page, []).append(entry)
@@ -222,6 +222,16 @@ def _find_toc_pages(pages: list[PageData]) -> set[int]:
     return out
 
 
+def _bookmarked_toc_pages(outline: list[OutlineEntry]) -> set[int]:
+    """Pages a bookmark names as the contents: from it to the next bookmark.
+    Catches a listing printed without page numbers (an e-book turned PDF)."""
+    out: set[int] = set()
+    for entry, nxt in zip(outline, outline[1:]):
+        if _CONTENTS_TITLE.match(entry.title.strip()) and 0 < nxt.page - entry.page <= 12:
+            out.update(range(entry.page, nxt.page))
+    return out
+
+
 def _page_blocks(
     ctx: Context,
     doc: pymupdf.Document,
@@ -232,8 +242,14 @@ def _page_blocks(
     wanted_next: set[int] | frozenset = frozenset(),
 ) -> list[Block]:
     lines = [ln for ln in pg.lines if ln.role != "furniture"]
-    if pg.scanned:
-        return [regions.page_image(doc, pg, opts)]
+    if pg.scanned or pg.index in (parse_ranges(opts.image_pages, len(doc)) if opts.image_pages else ()):
+        # bookmarks into the page stay reachable as invisible anchors above the picture
+        anchors: list[Block] = []
+        for entry in ctx.outline.get(pg.index, []):
+            if not entry.matched:
+                entry.matched = True
+                anchors.append(Heading(page=pg.index, y=-1.0, y_end=0.0, level=entry.level, runs=[], title=entry.title))
+        return anchors + [regions.page_image(doc, pg, opts)]
     margin_blocks = _margin_notes(ctx, pg, lines)
     lines = [ln for ln in lines if not ln.role]
     found = regions.find_regions(doc, pg, lines, ctx.stats, opts)
@@ -244,7 +260,7 @@ def _page_blocks(
     lines, notes = peel_footnotes(ctx, pg, lines)
     ctx.notes.extend(notes)
     pinned = pin_outline(ctx, pg, lines)
-    blocks = PageFlow(ctx, pg, lines, bullets=found.bullets).run(pinned)
+    blocks = PageFlow(ctx, pg, lines, bullets=found.bullets, boxes=found.boxes).run(pinned)
     blocks.extend(found.blocks)
     blocks.extend(margin_blocks)
     for box in found.boxes:

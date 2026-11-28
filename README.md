@@ -74,13 +74,14 @@ If `.venv/bin/pdf2kindle` is missing, run `uv pip install -e .` in the repositor
 | Figures and tables | Renders vector and bitmap figures, groups fragments near figure captions and emits HTML tables when the cell boundaries are clear. Complex tables become images. |
 | Math | Preserves display equations as images and inline subscripts and superscripts as text. |
 | Notes and links | Places margin notes near their paragraphs, links footnotes to matching markers and carries over internal and external links. |
-| Other text | Preserves lists, definition lists, quotations and boxes. Recovers Korean spacing from glyph positions and word usage. |
+| Other text | Preserves lists, definition lists, quotations, boxes, hanging indents and centred or right-aligned lines. Folds drop caps into their words and returns text that a pull quote interrupted to its paragraph. Recovers Korean spacing from glyph positions and word usage. |
 
 Run `pdf2kindle convert --help` for all options.
 
 | Option | Use |
 | --- | --- |
 | `--pages`, `--skip-pages` | Include or exclude ranges such as `1-3,10,200-`. |
+| `--image-pages` | Keep pages whole as pictures, for charts and side-by-side columns that cannot reflow. |
 | `--keep-index`, `--keep-toc-pages` | Keep the printed index or contents pages. |
 | `--tables` | Choose `auto`, `html` or `image`. |
 | `--no-footnotes` | Leave footnotes in the text flow. |

@@ -7,6 +7,7 @@ from array import array
 
 import pymupdf
 
+from .inline import CAP
 from .model import F_BOLD, F_ITALIC, Line, LinkRect, PageData, Span
 
 _TEXT_FLAGS = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
@@ -190,18 +191,50 @@ def _merge_fragments(fragments: list[list[Span]], page: int) -> list[Line]:
             host.add(row, satellite=True)
 
     out: list[Line] = []
+    caps: list[tuple[float, float, float, float]] = []  # drop caps: left, right, top, bottom
     for row in final:
         tagged = sorted(((spans, sat) for spans, sat in row.parts), key=lambda part: part[0][0].x0)
         spans: list[Span] = []
         prev_sat = False
-        for part, sat in tagged:
-            if spans and not (sat or prev_sat) and not spans[-1].text.endswith(" ") and not part[0].text.startswith(" "):
+        for k, (part, sat) in enumerate(tagged):
+            if k == 1 and not sat and _is_drop_cap(spans, part):
+                cap = spans[0]
+                caps.append((cap.x0, cap.x1, cap.y0, cap.y1))
+                spans = [_set_as_text(cap, part[0])]
+            elif spans and not (sat or prev_sat) and not spans[-1].text.endswith(" ") and not part[0].text.startswith(" "):
                 spans.append(_space_between(spans[-1], part[0].x0))
             spans.extend(part)
             prev_sat = sat
         out.append(Line(spans=spans, page=page))
+    # the lines beside a drop cap start where the cap ends: not an indent
+    for x0, x1, top, bottom in caps:
+        for ln in out:
+            if abs(ln.x0 - x1) < 0.35 * ln.size and ln.y0 < bottom and ln.y1 > top:
+                ln.hang = x0
+                ln.recompute()
     out.sort(key=lambda ln: (ln.baseline, ln.x0))
     return out
+
+
+def _is_drop_cap(head: list[Span], rest: list[Span]) -> bool:
+    """One oversized initial directly left of ordinary text."""
+    if len(head) != 1:
+        return False
+    cap = head[0]
+    text = cap.text.strip()
+    return (
+        0 < len(text) <= 3
+        and text[-1].isalpha()
+        and cap.size >= 1.6 * rest[0].size
+        and rest[0].x0 - cap.x1 < 0.5 * rest[0].size
+    )
+
+
+def _set_as_text(cap: Span, like: Span) -> Span:
+    """The drop cap as an ordinary character at the head of its line."""
+    text = cap.text.strip() + CAP
+    xs = array("f", [cap.x0 + (cap.x1 - cap.x0) * i / (len(text) - 1) for i in range(len(text))] + [cap.x1])
+    return Span(text=text, xs=xs, y0=like.y0, y1=like.y1, baseline=like.baseline, font=like.font, size=like.size, flags=like.flags)
 
 
 def _read_links(page: pymupdf.Page, doc: pymupdf.Document) -> list[LinkRect]:

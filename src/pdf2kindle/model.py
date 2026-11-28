@@ -81,13 +81,15 @@ class Line:
     bold_ratio: float = 0.0
     italic_ratio: float = 0.0
     role: str = ""  # set by the classifier, used by the debug overlay
+    # left edge this line would have had, when a drop cap pushed it aside
+    hang: float | None = None
 
     def __post_init__(self) -> None:
         self.recompute()
 
     def recompute(self) -> None:
         spans = self.spans
-        self.x0 = min(s.x0 for s in spans)
+        self.x0 = min(s.x0 for s in spans) if self.hang is None else self.hang
         self.x1 = max(s.x1 for s in spans)
         weight: dict[tuple[str, float], int] = {}
         total = mono = bold = italic = 0
@@ -205,7 +207,8 @@ class Heading(Block):
 class Paragraph(Block):
     runs: list[Run] = field(default_factory=list)
     indent: int = 0  # left indent level relative to the body margin
-    kind: str = "p"  # p | subhead | caption | center | term | label | aside | note
+    kind: str = "p"  # p | subhead | caption | center | right | term | label | aside | note
+    hanging: bool = False  # lines after the first are set further in
     # display type (font, size) of a heading candidate; read and cleared by
     # the finishing passes when they decide whether it is a real heading
     style: tuple[str, float] | None = None

@@ -40,6 +40,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
         language=args.language,
         pages=args.pages,
         skip_pages=args.skip_pages,
+        image_pages=args.image_pages,
         tables=args.tables,
         cover=args.cover,
     )
@@ -156,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--language", help="BCP 47 code such as en or ko (default: guessed)")
     c.add_argument("--pages", help='pages to convert, e.g. "1-3,10,200-"')
     c.add_argument("--skip-pages", help="pages to leave out")
+    c.add_argument("--image-pages", help="pages to keep whole as pictures (charts, side-by-side columns)")
     c.add_argument("--tables", choices=["auto", "html", "image"])
     c.add_argument("--cover", help='"auto", "none" or an image file')
     c.add_argument("--keep-index", action="store_true", help="keep the back-of-book index")

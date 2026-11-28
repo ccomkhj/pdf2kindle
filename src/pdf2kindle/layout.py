@@ -18,6 +18,8 @@ from .stats import DocStats
 from .textutil import ends_sentence, match_bullet, match_enum, norm_key
 
 STRONG_BULLETS = "•◦▪▫‣⁃∙●○■□▶►"
+# how a line that carries on a sentence opens: lower case, or the pronoun "I"
+_CONTINUES_SENTENCE = re.compile(r"\s*(?:[a-z]|I[\s'’])")
 # "12 Text", "12. Text", "* Text" - but not "2.1 Text" (a numbered exercise or heading)
 _NOTE_LABEL = re.compile(r"^\s*(\d{1,3}|[*†‡§¶]+)(?:[.)](?=\s)|(?=\s)|(?=[^\W\d]))\s*")
 
@@ -208,6 +210,7 @@ class PageFlow:
         pg: PageData,
         lines: list[Line],
         bullets: list | None = None,
+        boxes: list | None = None,
     ):
         self.ctx = ctx
         self.pg = pg
@@ -216,6 +219,7 @@ class PageFlow:
         self.left = ctx.stats.left[pg.index]
         self.right = ctx.stats.right[pg.index]
         self.blocks: list[Block] = []
+        self.boxes = boxes or []  # drawn frames (rectangles): text inside is set to their measure
         self.measure = self._measures()
         # lines whose bullet is a drawn shape rather than a character
         self.drawn: dict[int, float] = {}
@@ -235,8 +239,8 @@ class PageFlow:
         admonitions) must be judged against its own margin, or every one of
         its lines looks like it "ended early". A stanza is a run of lines
         at even line spacing (in practice one paragraph); it has its own
-        margin when it is inset on both sides alike or at least two of its
-        lines end flush.
+        margin when it is inset on both sides alike or enough of its lines
+        end flush.
         """
         st = self.st
         out: dict[int, float] = {}
@@ -250,7 +254,10 @@ class PageFlow:
             if widest < self.right - 1.5 * st.body_size and len(stanza) >= 2:
                 inset = min(ln.x0 for ln in stanza) - self.left
                 flush = sum(1 for ln in stanza if widest - ln.x1 < 1.5)
-                if flush >= 2 or (inset > st.body_size and abs((self.right - widest) - inset) < 1.5 * st.body_size):
+                # justified text ends flush on most lines; two of many doing
+                # so is a coincidence of ragged ones (a list of short items)
+                inset_alike = inset > st.body_size and abs((self.right - widest) - inset) < 1.5 * st.body_size
+                if flush >= max(2, 0.4 * len(stanza)) or inset_alike:
                     right = widest
             for ln in stanza:
                 out[id(ln)] = right
@@ -269,6 +276,21 @@ class PageFlow:
             stanza.append(ln)
             prev = ln
         close()
+        for box in self.boxes:
+            inside = [ln for ln in self.lines if id(ln) in out and box.y0 <= (ln.y0 + ln.y1) / 2 <= box.y1]
+            if not inside:
+                continue
+            # as much padding on the right as the text keeps on the left -
+            # believed when lines end there, or when the frame runs over the
+            # page edge (a section set in a panel: prose, however ragged)
+            pad = max(0.0, min(ln.x0 for ln in inside) - box.x0)
+            right = max(max(ln.x1 for ln in inside), box.x1 - pad)
+            flush = sum(1 for ln in inside if right - ln.x1 < 1.5)
+            if pad > 2 * st.body_size:
+                continue  # not padding: the text is centred or set in from the frame
+            if flush >= 2 or box.y0 <= 1 or box.y1 >= self.pg.height - 1:
+                for ln in inside:
+                    out[id(ln)] = min(out[id(ln)], right)
         return out
 
     def _para_right(self, para: list[Line]) -> float:
@@ -291,12 +313,28 @@ class PageFlow:
         em = para[0].size
         if ln.x0 < para[0].x0 - 0.3 * em and self._starts_item(para[0]):
             return False  # text back out at the margin does not belong to a list item
+        if not strict and not code_ish:
+            # lines set flush right or centred are one paragraph whatever
+            # their left edges do; a dash opens the attribution below it
+            if self._flush_right(para + [ln]):
+                return ln.text.lstrip()[:1] not in "—–"
+            if self._centred(para + [ln]):
+                return True
         if len(para) == 1:
             dx = ln.x0 - prev.x0
             if dx < -3.5 * em or dx > 9 * em:
                 return False
             if strict and abs(dx) > 0.4 * em and abs(-dx - st.parindent) > 1.5:
                 return False
+            if (
+                dx > 0.4 * em
+                and gap <= 1.12 * pitch
+                and _CONTINUES_SENTENCE.match(ln.text)
+                and not ends_sentence(prev.text)
+                and (prev.x1 - prev.x0 >= 0.7 * (self.right - self.left) or len(prev.text.split()) >= 5)
+                and not self._starts_item(prev)
+            ):
+                return True  # a ragged line wrapped with a hanging indent (verse, dialogue)
         elif abs(ln.x0 - para[1].x0) > 0.4 * em:
             return False
         if self._starts_item(ln, forced_only=True):
@@ -308,6 +346,60 @@ class PageFlow:
         if strict and room > 2.5 * em:
             return False
         return True
+
+    def _flush_right(self, group: list[Line]) -> bool:
+        """Lines set flush right: a shared right edge and a ragged left one,
+        well away from the left margin (an epigraph, a signature). A line
+        opening with a dash may start further left: an attribution that
+        needed two lines."""
+        if len(group) < 2:
+            return False
+        em = self.st.body_size
+        edge = max(ln.x1 for ln in group)
+        if any(edge - ln.x1 > 1.5 for ln in group):
+            return False
+        x0s = [ln.x0 for ln in group]
+        if max(x0s) - min(x0s) < 0.8 * em:
+            return False
+        rest = group[1:] if group[0].text.lstrip()[:1] in "—–" else group
+        return all(self._far_right(ln) for ln in rest)
+
+    def _far_right(self, ln: Line) -> bool:
+        """Starts too far in to be indented text (a dash-led attribution
+        needs less: nothing else opens with a dash away from the margin)."""
+        em = self.st.body_size
+        if ln.text.lstrip()[:1] in "—–":
+            return ln.x0 > self.left + 1.5 * em
+        return ln.x0 > self.left + 0.2 * (self.right - self.left)
+
+    def _centred(self, group: list[Line]) -> bool:
+        """Lines of different widths sharing the page's centre axis. Their
+        left edges are their own: an edge that other lines keep to is an
+        indent, and its symmetry a coincidence."""
+        if len(group) < 2:
+            return False
+        em = self.st.body_size
+        mids = [(ln.x0 + ln.x1) / 2 for ln in group]
+        x0s = [ln.x0 for ln in group]
+        axis = (self.left + self.right) / 2
+        if not (
+            max(mids) - min(mids) < 2.5
+            and all(abs(m - axis) < 3.0 for m in mids)
+            and max(x0s) - min(x0s) > 0.8 * em
+            and min(x0s) > self.left + 2 * em
+            and max(ln.x1 for ln in group) < self.right - 2 * em
+        ):
+            return False
+        ids = {id(ln) for ln in group}
+        others = [o.x0 for o in self.lines if id(o) not in ids]
+        return all(sum(1 for x in others if abs(x - ln.x0) < 1.0) <= 1 for ln in group)
+
+    def _edge_right(self, ln: Line) -> bool:
+        """A single line ending exactly at a right margin in force around it."""
+        k = next((i for i, o in enumerate(self.lines) if o is ln), None)
+        near = [self.lines[i] for i in (k - 1, k + 1) if k is not None and 0 <= i < len(self.lines)]
+        edges = [self.right] + [self.measure[id(o)] for o in near if id(o) in self.measure]
+        return any(abs(ln.x1 - e) < 1.5 for e in edges)
 
     def _starts_item(self, ln: Line, forced_only: bool = False) -> bool:
         if id(ln) in self.drawn:
@@ -534,13 +626,23 @@ class PageFlow:
             and not any(o is not first and abs(o.x0 - first.x0) < 1.0 for o in self.lines)
         ):
             kind = "center"
+        elif self._centred(para):
+            kind = "center"
+        elif self._flush_right(para) or (
+            len(para) == 1 and self._far_right(first) and self._edge_right(first)
+        ):
+            kind = "right"
         for ln in para:
             ln.role = kind
         # where does the paragraph body sit? ignore a first-line indent
         body_x = min(ln.x0 for ln in para[1:]) if len(para) >= 2 else first.x0
         first_indented = False
+        hanging = False
         if len(para) >= 2:
             first_indented = first.x0 - body_x > 0.4 * em
+            hanging = kind == "p" and body_x - first.x0 > em
+            if hanging:
+                body_x = first.x0  # the indent is the first line's; the rest hangs from it
         elif st.parindent and abs(first.x0 - self.left - st.parindent) < 1.5:
             body_x = self.left
             first_indented = True
@@ -550,7 +652,8 @@ class PageFlow:
             y_end=last.y1,
             runs=runs,
             kind=kind,
-            indent=0 if kind in ("center", "subhead") else self._indent(body_x),
+            indent=0 if kind in ("center", "right", "subhead") else self._indent(body_x),
+            hanging=hanging,
             first_indented=first_indented,
             open_end=self._open_end(para),
             last_x1=last.x1,

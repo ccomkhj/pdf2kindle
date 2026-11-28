@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pdf2kindle.config import Options
 from pdf2kindle.finishing import Draft, finish
-from pdf2kindle.inline import KSOFT, SOFT, runs_text
+from pdf2kindle.inline import CAP, KSOFT, SOFT, runs_text
 from pdf2kindle.model import Code, Figure, Heading, ListItem, Note, Paragraph, Run
 
 
@@ -192,3 +192,74 @@ def test_index_is_dropped_only_at_the_back_and_through_its_letter_headings():
     assert book.stats["index_dropped"] == "Index"
     kept = finish(Draft(blocks=blocks, n_pages=100), Options(drop_index=False))
     assert sum(isinstance(b, Heading) for b in kept.blocks) == 5
+
+
+# -- sentences a layout artefact cut in two ----------------------------------
+def test_text_swallowed_by_a_pull_quote_returns_to_its_sentence():
+    before = para("A long sentence is interrupted because we may not consider the", y=100)
+    box = para("Quotes sit in boxes. way we talk to be violent, yet words hurt.", y=120, boxed=True)
+    after = para("A new paragraph.", y=160)
+    book = finish(Draft(blocks=[before, box, after]))
+    assert [(runs_text(b.runs), b.boxed) for b in book.blocks] == [
+        ("Quotes sit in boxes.", True),
+        ("A long sentence is interrupted because we may not consider the way we talk to be violent, yet words hurt.", False),
+        ("A new paragraph.", False),
+    ]
+
+
+def test_a_box_after_a_finished_sentence_keeps_all_its_text():
+    before = para("This sentence is complete.", y=100)
+    box = para("First point. second point in lower case.", y=120, boxed=True)
+    book = finish(Draft(blocks=[before, box]))
+    assert texts(book) == ["This sentence is complete.", "First point. second point in lower case."]
+
+
+PROSE = "Prose that fills more than one line of a printed page and then stops short, right in the middle of a sentence, on the word"
+
+
+def test_prose_broken_mid_sentence_is_rejoined_across_a_boxed_aside():
+    box = para("An aside.", y=120, boxed=True)
+    book = finish(Draft(blocks=[para(PROSE, y=100), box, para("that follows it.", y=140)]))
+    assert texts(book) == [PROSE + " that follows it.", "An aside."]
+
+
+def test_unmarked_lists_are_not_rejoined():
+    titles = [para("A title without a full stop", y=100), para("Another title", y=120)]
+    words = [para(PROSE, y=100), para("betrayed", y=120)]
+    indented = [para(PROSE, y=100, indent=1), para("that follows it.", y=120, indent=1)]
+    for blocks in (titles, words, indented):
+        assert len(finish(Draft(blocks=blocks)).blocks) == 2
+
+
+def test_list_item_cut_by_a_page_break_takes_its_indented_remainder():
+    item = ListItem(page=0, y=700, y_end=710, runs=[Run("Whenever I have observed Jack, he has")], marker="•")
+    rest = para("spoken for thirty minutes.", page=1, y=80, indent=2)
+    assert texts(finish(Draft(blocks=[item, rest]))) == ["Whenever I have observed Jack, he has spoken for thirty minutes."]
+
+
+def test_drop_cap_joins_its_word_unless_it_is_a_word_itself():
+    blocks = [
+        para("B" + CAP + "elieving is easy."),
+        para("I" + CAP + "am not easily frightened."),
+        para("I" + CAP + "t was late."),
+        para("Believing that I am right, it was said."),
+    ]
+    assert texts(finish(Draft(blocks=blocks)))[:3] == ["Believing is easy.", "I am not easily frightened.", "It was late."]
+
+
+def test_chapter_label_alone_on_the_previous_page_stays_a_label():
+    style = ("Serif-Bold", 16.0)
+    label = para("CHAPTER FOUR", page=3, kind="subhead", style=style)
+    chapter = head("Identifying Feelings", page=4)
+    title = para("A Title Page", page=0, kind="subhead", style=style)
+    author = para("A. N. Author", page=0, y=200, kind="subhead", style=style)
+    first = head("One", page=1)
+    draft = Draft(blocks=[title, author, first, label, chapter], heading_styles={style: {1: 2}}, first_outline_page=1)
+    book = finish(draft)
+    assert [(type(b).__name__, getattr(b, "kind", "")) for b in book.blocks] == [
+        ("Paragraph", "subhead"),
+        ("Paragraph", "subhead"),
+        ("Heading", ""),
+        ("Paragraph", "label"),
+        ("Heading", ""),
+    ]
