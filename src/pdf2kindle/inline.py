@@ -38,7 +38,7 @@ def _links_for(line: Line, links: list[LinkRect]) -> list[LinkRect]:
     if not links:
         return []
     mid = (line.y0 + line.y1) / 2
-    return [lk for lk in links if lk.y0 - 1 <= mid <= lk.y1 + 1 and lk.x1 > line.x0 and lk.x0 < line.x1]
+    return [lk for lk in links if lk.y0 - 1 <= mid <= lk.y1 + 1 and lk.x1 > line.x0 + line.inset and lk.x0 < line.x1 + line.inset]
 
 
 def _link_at(x: float, hits: list[LinkRect]) -> LinkRect | None:
@@ -185,7 +185,7 @@ def first_word_width(line: Line) -> float:
         for i, c in enumerate(span.text):
             if c.isspace():
                 if seen:
-                    return span.xs[i] - line.x0
+                    return span.xs[i] - line.inset - line.x0
             else:
                 seen = True
     return line.x1 - line.x0

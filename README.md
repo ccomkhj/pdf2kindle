@@ -73,7 +73,7 @@ When the work is done, report the result to the user as a table built from the r
 | Prose | Joins lines and paragraphs across pages, using vocabulary from the book to resolve end-of-line hyphens. Repeated running headers, footers and page numbers are removed. |
 | Navigation | Uses PDF bookmarks or infers headings from typography. Builds a Kindle table of contents and drops printed contents pages and the index by default. |
 | Code | Infers monospace fonts and reconstructs indentation and alignment from character positions. Wrapped lines use a hanging indent. |
-| Figures and tables | Renders vector and bitmap figures, groups fragments near figure captions and emits HTML tables when the cell boundaries are clear. Complex tables become images. |
+| Figures and tables | Renders vector and bitmap figures, groups fragments near figure captions and emits HTML tables when the cell boundaries are clear. Complex tables become images. Text that wraps around a picture stays in whole paragraphs. |
 | Math | Preserves display equations as images and inline subscripts and superscripts as text. |
 | Notes and links | Places margin notes near their paragraphs, links footnotes to matching markers and carries over internal and external links. |
 | Other text | Preserves lists, definition lists, quotations, boxes, hanging indents and centred or right-aligned lines. Folds drop caps into their words and returns text that a pull quote interrupted to its paragraph. Recovers Korean spacing from glyph positions and word usage. |
@@ -111,7 +111,7 @@ flowchart TD
 | Module | Responsibility |
 | --- | --- |
 | `pdfdoc.py`, `stats.py` | Read character positions with PyMuPDF and measure fonts, spacing, margins and recurring headers. |
-| `regions.py`, `layout.py`, `judge.py` | Locate figures, tables and boxes, then classify lines into content blocks. |
+| `regions.py`, `floats.py`, `layout.py`, `judge.py` | Locate figures, tables and boxes, restore the margins of text beside pictures, then classify lines into content blocks. |
 | `convert.py`, `finishing.py` | Process pages and resolve book-wide structure, paragraph continuations, hyphens, footnotes and links. |
 | `epub.py`, `kindle.css` | Package the book as EPUB 3 and style it for reflow. |
 | `debug.py`, `preview.py` | Inspect classifications and render device-sized previews. |

@@ -345,8 +345,9 @@ def _joins(a: Block, b: Block, draft: Draft) -> bool:
             return False
         if b.kind != "p" or a.boxed != b.boxed:
             return False
-        if isinstance(a, ListItem) and b.indent and not b.first_indented:
+        if isinstance(a, ListItem) and (b.indent or b.boxed) and not b.first_indented:
             # an item cut mid-sentence carries on below, set in like the item
+            # (in a box, whose padding is not an indent, possibly flush)
             if not ends_sentence(runs_text(a.runs)) and runs_text(b.runs)[:1].islower():
                 return True
         if not a.open_end:

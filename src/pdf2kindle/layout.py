@@ -211,6 +211,7 @@ class PageFlow:
         lines: list[Line],
         bullets: list | None = None,
         boxes: list | None = None,
+        margins: dict[int, float] | None = None,
     ):
         self.ctx = ctx
         self.pg = pg
@@ -220,6 +221,7 @@ class PageFlow:
         self.right = ctx.stats.right[pg.index]
         self.blocks: list[Block] = []
         self.boxes = boxes or []  # drawn frames (rectangles): text inside is set to their measure
+        self.wrapped = margins or {}  # right margin of the lines beside a picture, by id
         self.measure = self._measures()
         # lines whose bullet is a drawn shape rather than a character
         self.drawn: dict[int, float] = {}
@@ -227,8 +229,8 @@ class PageFlow:
         for mark in bullets or []:
             cy = (mark.y0 + mark.y1) / 2
             for ln in lines:
-                if ln.y0 <= cy <= ln.y1 and -1 <= ln.x0 - mark.x1 <= 2.2 * em:
-                    self.drawn[id(ln)] = mark.x0
+                if ln.y0 <= cy <= ln.y1 and -1 <= ln.x0 + ln.inset - mark.x1 <= 2.2 * em:
+                    self.drawn[id(ln)] = mark.x0 - ln.inset
                     break
 
     # -- helpers ------------------------------------------------------------
@@ -281,19 +283,22 @@ class PageFlow:
             if not inside:
                 continue
             # as much padding on the right as the text keeps on the left -
-            # believed when lines end there, or when the frame runs over the
+            # believed when lines end there or the longest all but does, or when the frame runs over the
             # page edge (a section set in a panel: prose, however ragged)
             pad = max(0.0, min(ln.x0 for ln in inside) - box.x0)
             right = max(max(ln.x1 for ln in inside), box.x1 - pad)
             flush = sum(1 for ln in inside if right - ln.x1 < 1.5)
             if pad > 2 * st.body_size:
                 continue  # not padding: the text is centred or set in from the frame
-            if flush >= 2 or box.y0 <= 1 or box.y1 >= self.pg.height - 1:
+            reaches = abs(box.x1 - pad - max(ln.x1 for ln in inside)) < 0.5 * st.body_size
+            if flush >= 2 or reaches or box.y0 <= 1 or box.y1 >= self.pg.height - 1:
                 for ln in inside:
                     out[id(ln)] = min(out[id(ln)], right)
         return out
 
     def _para_right(self, para: list[Line]) -> float:
+        if id(para[-1]) in self.wrapped:
+            return self.wrapped[id(para[-1])]
         if len(para) >= 2:
             widest = max(ln.x1 for ln in para)
             if widest < self.right - 2 * self.st.body_size:

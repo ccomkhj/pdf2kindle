@@ -11,6 +11,7 @@ import pymupdf
 from . import regions
 from .config import Options, parse_ranges
 from .finishing import Draft, finish
+from .floats import wrap_around
 from .inline import join_lines, line_runs, runs_text
 from .layout import Context, OutlineEntry, PageFlow, peel_footnotes, pin_outline
 from .model import Block, Book, Code, Heading, Line, PageData, Paragraph
@@ -256,11 +257,12 @@ def _page_blocks(
     if trace is not None:
         trace.append((pg, found.rects))
     lines = [ln for ln in lines if not ln.role]
+    lines, margins = wrap_around(pg, lines, found.figures, ctx.stats)
     lines.sort(key=lambda ln: (ln.baseline, ln.x0))
     lines, notes = peel_footnotes(ctx, pg, lines)
     ctx.notes.extend(notes)
     pinned = pin_outline(ctx, pg, lines)
-    blocks = PageFlow(ctx, pg, lines, bullets=found.bullets, boxes=found.boxes).run(pinned)
+    blocks = PageFlow(ctx, pg, lines, bullets=found.bullets, boxes=found.boxes, margins=margins).run(pinned)
     blocks.extend(found.blocks)
     blocks.extend(margin_blocks)
     for box in found.boxes:

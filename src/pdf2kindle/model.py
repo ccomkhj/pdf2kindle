@@ -83,14 +83,16 @@ class Line:
     role: str = ""  # set by the classifier, used by the debug overlay
     # left edge this line would have had, when a drop cap pushed it aside
     hang: float | None = None
+    # how far a picture on the left pushed this line in; x0 and x1 leave it out
+    inset: float = 0.0
 
     def __post_init__(self) -> None:
         self.recompute()
 
     def recompute(self) -> None:
         spans = self.spans
-        self.x0 = min(s.x0 for s in spans) if self.hang is None else self.hang
-        self.x1 = max(s.x1 for s in spans)
+        self.x0 = (min(s.x0 for s in spans) if self.hang is None else self.hang) - self.inset
+        self.x1 = max(s.x1 for s in spans) - self.inset
         weight: dict[tuple[str, float], int] = {}
         total = mono = bold = italic = 0
         y0s: list[tuple[int, float]] = []

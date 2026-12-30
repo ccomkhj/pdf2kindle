@@ -24,6 +24,7 @@ class Found:
     boxes: list[pymupdf.Rect] = field(default_factory=list)
     rects: list[tuple[str, pymupdf.Rect]] = field(default_factory=list)  # for the debug overlay
     bullets: list[pymupdf.Rect] = field(default_factory=list)  # list markers drawn as shapes
+    figures: list[tuple[pymupdf.Rect, Figure]] = field(default_factory=list)  # pictures and where they stand
 
 
 def render(doc: pymupdf.Document, pg: PageData, rect: pymupdf.Rect, opts: Options, text_width: float) -> Figure:
@@ -240,6 +241,7 @@ def find_regions(doc: pymupdf.Document, pg: PageData, lines: list[Line], st: Doc
         fig = render(doc, pg, pad, opts, text_width)
         found.blocks.append(fig)
         found.rects.append(("figure", grown))
+        found.figures.append((grown, fig))
     for r in equation_rects:
         inside = [ln for ln in lines if not ln.role and _center_in(ln, r, pad=0.5)]
         if not inside:
@@ -396,8 +398,10 @@ def _body_between(lines: list[Line], a, b, left: float, em: float) -> bool:
 
 def _is_box(c: pymupdf.Rect, members: list[dict]) -> bool:
     """A frame or tinted panel: one shape filling the cluster (square or
-    round-cornered), or nothing but a few straight edges hugging its border."""
+    round-cornered), perhaps with a filled title band across its top, or
+    nothing but a few straight edges hugging its border."""
     items = 0
+    panel = any(d["rect"].width > 0.9 * c.width and d["rect"].height > 0.9 * c.height for d in members)
     for d in members:
         r = d["rect"]
         items += len(d["items"])
@@ -407,6 +411,8 @@ def _is_box(c: pymupdf.Rect, members: list[dict]) -> bool:
             if all(_on_border(pt, r) for it in d["items"] for pt in _points(it)):
                 continue
             return False
+        if panel and r.width > 0.9 * c.width and abs(r.y0 - c.y0) < 4 and d.get("fill") and [it[0] for it in d["items"]] == ["re"]:
+            continue  # the title band
         for it in d["items"]:
             if it[0] not in ("l", "re", "qu"):
                 return False

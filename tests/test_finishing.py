@@ -237,6 +237,12 @@ def test_list_item_cut_by_a_page_break_takes_its_indented_remainder():
     assert texts(finish(Draft(blocks=[item, rest]))) == ["Whenever I have observed Jack, he has spoken for thirty minutes."]
 
 
+def test_boxed_list_item_cut_by_a_page_break_takes_the_rest_of_its_sentence():
+    item = ListItem(page=0, y=700, y_end=710, runs=[Run("Which of the devices would be most")], marker="•", boxed=True)
+    rest = para("useful for your speech?", page=1, y=80, boxed=True)
+    assert texts(finish(Draft(blocks=[item, rest]))) == ["Which of the devices would be most useful for your speech?"]
+
+
 def test_drop_cap_joins_its_word_unless_it_is_a_word_itself():
     blocks = [
         para("B" + CAP + "elieving is easy."),

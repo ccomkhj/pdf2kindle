@@ -239,6 +239,16 @@ def test_text_in_a_frame_running_off_the_page_is_judged_by_the_frame():
     assert len(_flow(lines, boxes=[pymupdf.Rect(72, 0, 372, 600)])) == 1
 
 
+def test_ragged_text_in_a_frame_is_judged_by_the_frame_its_longest_line_reaches():
+    lines = [
+        _row("Ragged lines in a frame, of which only one", 82, 361, 100),
+        _row("comes near its padding while others stop", 82, 335, 112),
+        _row("performance-wise early", 82, 122, 124),
+    ]
+    assert len(_flow(lines)) == 2  # against the page margin "performance-wise" would have fitted
+    assert len(_flow(lines, boxes=[pymupdf.Rect(72, 90, 372, 130)])) == 1
+
+
 def test_pitch_is_measured_for_each_type_size():
     small = [_line("small print line", 100 + 14 * i, 0, size=8.0) for i in range(30)]
     body = [_line("body text line here", 100 + 12 * i, 1) for i in range(40)]
